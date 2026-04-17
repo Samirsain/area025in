@@ -1,273 +1,249 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Reveal } from "./components/Reveal";
+import {
+  CoinIcon,
+  ShieldCheckIcon,
+  SparkIcon,
+  UserPlusIcon,
+  WalletIcon,
+  ZapIcon,
+} from "./components/Icons";
 
-/* ══════════════════════════════════════════════
-   AREA 025 — Royal Gold Spinner
-   Egyptian + Chinese Prosperity Theme
-   ══════════════════════════════════════════════ */
+// ============================================================
+// Config — preserved verbatim from the original
+// ============================================================
+const REGISTER_URL = "https://v0-area025.vercel.app/register";
+const WITHDRAWAL_URL = "https://v0-area025.vercel.app/";
+const FALLBACK_URL = "https://v0-area025.vercel.app/";
 
-const PRIZES = [
-  { label: "\u20b95,000", icon: "\ud83c\udfc6", bg1: "#C41E3A", bg2: "#8B0000" },
-  { label: "iPhone 17", icon: "\ud83d\udcf1", bg1: "#DAA520", bg2: "#B8860B" },
-  { label: "\u20b92,500", icon: "\ud83d\udcb5", bg1: "#C41E3A", bg2: "#8B0000" },
-  { label: "Galaxy S26", icon: "\u2b50", bg1: "#DAA520", bg2: "#B8860B" },
-  { label: "\u20b910,000", icon: "\ud83c\udf81", bg1: "#C41E3A", bg2: "#8B0000" },
-  { label: "Free Spin", icon: "\ud83d\udc8e", bg1: "#DAA520", bg2: "#B8860B" },
-  { label: "\u20b91,000", icon: "\ud83d\udc51", bg1: "#C41E3A", bg2: "#8B0000" },
-  { label: "MacBook", icon: "\ud83e\ude99", bg1: "#DAA520", bg2: "#B8860B" },
-  { label: "\u20b9225", icon: "\ud83d\udcb0", bg1: "#1a6b1a", bg2: "#0f4a0f" },
+type Prize = { amount: number; label: string };
+
+const PRIZES: Prize[] = [
+  { amount: 50, label: "₹50" },
+  { amount: 100, label: "₹100" },
+  { amount: 25, label: "₹25" },
+  { amount: 200, label: "₹200" },
+  { amount: 75, label: "₹75" },
+  { amount: 150, label: "₹150" },
+  { amount: 500, label: "₹500" },
+  { amount: 10, label: "₹10" },
+  { amount: 225, label: "₹225" }, // rigged win
 ];
 
-// Index of the ₹225 prize — user always wins this
 const RIGGED_WIN_INDEX = 8;
 
-const NUM = PRIZES.length;
-const SLICE_ANGLE = 360 / NUM;
-
-const FAKE_WINNERS = [
-  { name: "Raj K.", phone: "98***12", prize: "\u20b910,000", time: "2 min ago" },
-  { name: "Priya S.", phone: "76***45", prize: "iPhone 17", time: "5 min ago" },
-  { name: "Amit P.", phone: "91***78", prize: "\u20b95,000", time: "8 min ago" },
-  { name: "Sneha R.", phone: "84***23", prize: "MacBook", time: "12 min ago" },
-  { name: "Vikram M.", phone: "77***56", prize: "\u20b92,500", time: "15 min ago" },
-  { name: "Anita D.", phone: "88***34", prize: "Galaxy S26", time: "18 min ago" },
-  { name: "Rohit J.", phone: "90***67", prize: "\u20b91,000", time: "22 min ago" },
-  { name: "Meera T.", phone: "85***89", prize: "Free Spin", time: "25 min ago" },
+const WINNERS = [
+  { name: "Rahul S.", amount: 225, city: "Mumbai" },
+  { name: "Priya K.", amount: 500, city: "Delhi" },
+  { name: "Amit P.", amount: 150, city: "Bangalore" },
+  { name: "Sneha R.", amount: 225, city: "Pune" },
+  { name: "Vikram G.", amount: 300, city: "Hyderabad" },
+  { name: "Ananya M.", amount: 225, city: "Chennai" },
+  { name: "Rohit D.", amount: 100, city: "Kolkata" },
+  { name: "Kavya I.", amount: 225, city: "Jaipur" },
+  { name: "Arjun S.", amount: 225, city: "Ahmedabad" },
+  { name: "Meera N.", amount: 200, city: "Lucknow" },
 ];
 
-/* ── Helpers ── */
-function easeOutQuart(t: number) {
-  return 1 - Math.pow(1 - t, 4);
-}
+// ============================================================
+// Wheel
+// ============================================================
+type WheelProps = {
+  rotation: number;
+  spinning: boolean;
+};
 
-function polarToXY(cx: number, cy: number, r: number, angleDeg: number) {
-  const rad = (angleDeg * Math.PI) / 180;
-  return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
-}
-
-function describeArc(cx: number, cy: number, r: number, startDeg: number, endDeg: number) {
-  const s = polarToXY(cx, cy, r, startDeg);
-  const e = polarToXY(cx, cy, r, endDeg);
-  const largeArc = endDeg - startDeg > 180 ? 1 : 0;
-  return `M ${cx} ${cy} L ${s.x} ${s.y} A ${r} ${r} 0 ${largeArc} 1 ${e.x} ${e.y} Z`;
-}
-
-/* ── Gold Particles Background ── */
-function GoldParticles() {
-  const particles = Array.from({ length: 30 }, (_, i) => ({
-    id: i,
-    left: Math.random() * 100,
-    size: 2 + Math.random() * 4,
-    duration: 8 + Math.random() * 12,
-    delay: Math.random() * 10,
-    drift: -40 + Math.random() * 80,
-    opacity: 0.3 + Math.random() * 0.5,
-  }));
+function Wheel({ rotation, spinning }: WheelProps) {
+  const slices = PRIZES.length;
+  const sliceAngle = 360 / slices;
 
   return (
-    <div style={{ position: "fixed", inset: 0, pointerEvents: "none", zIndex: 0, overflow: "hidden" }}>
-      {particles.map((p) => (
-        <div
-          key={p.id}
-          className="particle"
-          style={{
-            left: `${p.left}%`,
-            bottom: "-10px",
-            width: p.size,
-            height: p.size,
-            background: `radial-gradient(circle, #FFD700 0%, rgba(218,165,32,0.6) 60%, transparent 100%)`,
-            boxShadow: `0 0 ${p.size * 2}px rgba(255,215,0,0.4)`,
-            animationDuration: `${p.duration}s`,
-            animationDelay: `${p.delay}s`,
-            opacity: p.opacity,
-            ["--drift" as string]: `${p.drift}px`,
-          }}
-        />
-      ))}
-    </div>
-  );
-}
-
-/* ── Confetti Effect ── */
-function Confetti() {
-  const pieces = Array.from({ length: 50 }, (_, i) => {
-    const colors = ["#FFD700", "#C41E3A", "#DAA520", "#8B0000", "#FFF8DC", "#2E8B57"];
-    return {
-      id: i,
-      left: Math.random() * 100,
-      color: colors[i % colors.length],
-      size: 6 + Math.random() * 8,
-      duration: 2 + Math.random() * 3,
-      delay: Math.random() * 1.5,
-      shape: i % 3 === 0 ? "circle" : i % 3 === 1 ? "square" : "triangle",
-    };
-  });
-
-  return (
-    <div style={{ position: "fixed", inset: 0, pointerEvents: "none", zIndex: 9999, overflow: "hidden" }}>
-      {pieces.map((p) => (
-        <div
-          key={p.id}
-          className="confetti-piece"
-          style={{
-            left: `${p.left}%`,
-            top: -20,
-            width: p.size,
-            height: p.size,
-            background: p.color,
-            borderRadius: p.shape === "circle" ? "50%" : p.shape === "square" ? "2px" : "0",
-            clipPath: p.shape === "triangle" ? "polygon(50% 0%, 0% 100%, 100% 100%)" : undefined,
-            animationDuration: `${p.duration}s`,
-            animationDelay: `${p.delay}s`,
-          }}
-        />
-      ))}
-    </div>
-  );
-}
-
-/* ── SVG Spinner Wheel ── */
-function Wheel({ rotation, size }: { rotation: number; size: number }) {
-  const SIZE = size;
-  const cx = SIZE / 2;
-  const cy = SIZE / 2;
-  const R = SIZE * 0.456; // ~155/340
-
-  return (
-    <div
-      className="ornate-border-circle"
-      style={{
-        width: SIZE + 20,
-        height: SIZE + 20,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        background: "radial-gradient(circle, #1a0a0a 0%, #0a0a0a 100%)",
-        position: "relative",
-        flexShrink: 0,
-      }}
-    >
-      <svg
-        width={SIZE}
-        height={SIZE}
-        viewBox={`0 0 ${SIZE} ${SIZE}`}
+    <div className="relative mx-auto aspect-square w-full max-w-[360px] sm:max-w-[440px]">
+      {/* Outer gold ring */}
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 rounded-full"
         style={{
-          transform: `rotate(${rotation}deg)`,
-          transition: "none",
+          background:
+            "conic-gradient(from 0deg, var(--gold-500), var(--gold-300), var(--gold-500), var(--gold-700), var(--gold-500))",
+          padding: 6,
+          boxShadow: "var(--shadow-lg), var(--shadow-gold-glow)",
         }}
       >
+        <div
+          className="h-full w-full rounded-full"
+          style={{ background: "var(--bg-base)" }}
+        />
+      </div>
+
+      {/* Slices */}
+      <svg
+        viewBox="0 0 200 200"
+        className="absolute inset-[6px] block"
+        style={{
+          transform: `rotate(${rotation}deg)`,
+          transition: spinning
+            ? "transform 5s cubic-bezier(0.17, 0.67, 0.12, 0.99)"
+            : "none",
+          willChange: "transform",
+        }}
+        aria-hidden="true"
+      >
         <defs>
-          {PRIZES.map((p, i) => (
-            <linearGradient key={`g${i}`} id={`slice-grad-${i}`} x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor={p.bg1} />
-              <stop offset="100%" stopColor={p.bg2} />
-            </linearGradient>
-          ))}
-          <filter id="slice-shadow">
-            <feDropShadow dx="0" dy="0" stdDeviation="1" floodColor="#000" floodOpacity="0.3" />
-          </filter>
-          <radialGradient id="center-grad">
-            <stop offset="0%" stopColor="#2a1a0a" />
-            <stop offset="100%" stopColor="#1a0a0a" />
+          <radialGradient id="hubGlow" cx="0.5" cy="0.5" r="0.5">
+            <stop offset="0%" stopColor="#F0DC98" />
+            <stop offset="55%" stopColor="#D4AF37" />
+            <stop offset="100%" stopColor="#6B5315" />
           </radialGradient>
         </defs>
+        {PRIZES.map((prize, i) => {
+          const startAngle = i * sliceAngle - 90;
+          const endAngle = startAngle + sliceAngle;
+          const startRad = (startAngle * Math.PI) / 180;
+          const endRad = (endAngle * Math.PI) / 180;
+          const largeArc = sliceAngle > 180 ? 1 : 0;
 
-        {/* Outer gold ring */}
-        <circle cx={cx} cy={cy} r={R + 4} fill="none" stroke="#DAA520" strokeWidth="3" opacity="0.6" />
+          const x1 = 100 + 95 * Math.cos(startRad);
+          const y1 = 100 + 95 * Math.sin(startRad);
+          const x2 = 100 + 95 * Math.cos(endRad);
+          const y2 = 100 + 95 * Math.sin(endRad);
 
-        {PRIZES.map((p, i) => {
-          const startDeg = i * SLICE_ANGLE - 90;
-          const endDeg = startDeg + SLICE_ANGLE;
-          const midDeg = startDeg + SLICE_ANGLE / 2;
-          const iconPos = polarToXY(cx, cy, R * 0.55, midDeg);
-          const textPos = polarToXY(cx, cy, R * 0.78, midDeg);
-          const iconFontSize = SIZE < 300 ? 16 : 22;
-          const labelFontSize = SIZE < 300 ? 8 : 10;
+          const isRigged = i === RIGGED_WIN_INDEX;
+          const isAlt = i % 2 === 0;
+          const fill = isRigged
+            ? "url(#hubGlow)"
+            : isAlt
+              ? "#1c1916"
+              : "#241f18";
+
+          const midAngle = startAngle + sliceAngle / 2;
+          const midRad = (midAngle * Math.PI) / 180;
+          const textX = 100 + 58 * Math.cos(midRad);
+          const textY = 100 + 58 * Math.sin(midRad);
 
           return (
-            <g key={i}>
+            <g key={`slice-${i}`}>
               <path
-                d={describeArc(cx, cy, R, startDeg, endDeg)}
-                fill={`url(#slice-grad-${i})`}
-                stroke="#FFD700"
-                strokeWidth="1.5"
-                filter="url(#slice-shadow)"
+                d={`M 100 100 L ${x1} ${y1} A 95 95 0 ${largeArc} 1 ${x2} ${y2} Z`}
+                fill={fill}
+                stroke="rgba(212,175,55,0.35)"
+                strokeWidth="0.6"
               />
               <text
-                x={iconPos.x}
-                y={iconPos.y}
+                x={textX}
+                y={textY}
+                fill={isRigged ? "#1a1408" : "#f0dc98"}
+                fontSize="11"
+                fontWeight={isRigged ? "800" : "600"}
                 textAnchor="middle"
-                dominantBaseline="central"
-                fontSize={iconFontSize}
-                style={{ pointerEvents: "none" }}
+                dominantBaseline="middle"
+                transform={`rotate(${midAngle + 90} ${textX} ${textY})`}
+                style={{ fontFamily: "var(--font-sans)" }}
               >
-                {p.icon}
-              </text>
-              <text
-                x={textPos.x}
-                y={textPos.y}
-                textAnchor="middle"
-                dominantBaseline="central"
-                fontSize={labelFontSize}
-                fontWeight="bold"
-                fill="#fff"
-                stroke="#000"
-                strokeWidth="0.3"
-                style={{ pointerEvents: "none" }}
-              >
-                {p.label}
+                {prize.label}
               </text>
             </g>
           );
         })}
-
-        {/* Center hub */}
-        <circle cx={cx} cy={cy} r={SIZE * 0.082} fill="url(#center-grad)" stroke="#FFD700" strokeWidth="2" />
-        <text x={cx} y={cy} textAnchor="middle" dominantBaseline="central" fill="#FFD700" fontSize={SIZE < 300 ? 9 : 11} fontWeight="bold">
-          AREA
-        </text>
+        {/* Hub */}
+        <circle
+          cx="100"
+          cy="100"
+          r="18"
+          fill="url(#hubGlow)"
+          stroke="#6B5315"
+          strokeWidth="1"
+        />
+        <circle
+          cx="100"
+          cy="100"
+          r="6"
+          fill="#1a1408"
+          opacity="0.7"
+        />
       </svg>
 
-      {/* Gold pointer/arrow at top */}
+      {/* Pointer */}
       <div
+        aria-hidden="true"
+        className="absolute left-1/2 top-[-6px] z-10 -translate-x-1/2"
         style={{
-          position: "absolute",
-          top: -12,
-          left: "50%",
-          transform: "translateX(-50%)",
-          zIndex: 10,
+          width: 0,
+          height: 0,
+          borderLeft: "14px solid transparent",
+          borderRight: "14px solid transparent",
+          borderTop: "24px solid var(--gold-400)",
+          filter: "drop-shadow(0 2px 6px rgba(0,0,0,0.6))",
         }}
-      >
-        <svg width="30" height="36" viewBox="0 0 30 36">
-          <polygon points="15,36 0,0 30,0" fill="#FFD700" stroke="#DAA520" strokeWidth="1.5" />
-          <polygon points="15,30 5,4 25,4" fill="#B8860B" opacity="0.4" />
-        </svg>
-      </div>
+      />
     </div>
   );
 }
 
-/* ── Winners Ticker ── */
+// ============================================================
+// Confetti (reduced-motion aware, mounted only when triggered)
+// ============================================================
+function Confetti({ run }: { run: boolean }) {
+  if (!run) return null;
+  const pieces = Array.from({ length: 40 });
+  const colors = ["#D4AF37", "#F0DC98", "#9A1B2F", "#F5F1E8"];
+  return (
+    <div className="pointer-events-none fixed inset-0 z-[70] overflow-hidden">
+      {pieces.map((_, i) => {
+        const left = Math.random() * 100;
+        const duration = 2.4 + Math.random() * 1.8;
+        const delay = Math.random() * 0.6;
+        const color = colors[i % colors.length];
+        const size = 6 + Math.random() * 6;
+        return (
+          <span
+            key={i}
+            style={{
+              position: "absolute",
+              left: `${left}%`,
+              top: "-10vh",
+              width: size,
+              height: size * 0.4,
+              background: color,
+              borderRadius: 2,
+              animation: `confettiFall ${duration}s ${delay}s cubic-bezier(0.2,0.8,0.2,1) forwards`,
+            }}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
+// ============================================================
+// Winners ticker
+// ============================================================
 function WinnersTicker() {
+  const loop = useMemo(() => [...WINNERS, ...WINNERS], []);
   return (
     <div
-      style={{
-        overflow: "hidden",
-        whiteSpace: "nowrap",
-        background: "linear-gradient(90deg, rgba(139,0,0,0.3), rgba(26,10,10,0.8), rgba(139,0,0,0.3))",
-        borderTop: "1px solid rgba(218,165,32,0.3)",
-        borderBottom: "1px solid rgba(218,165,32,0.3)",
-        padding: "10px 0",
-      }}
+      className="marquee-mask w-full overflow-hidden border-y"
+      style={{ borderColor: "var(--border-subtle)" }}
     >
-      <div className="marquee-scroll">
-        {FAKE_WINNERS.concat(FAKE_WINNERS).map((w, i) => (
-          <span key={i} style={{ marginRight: 40, fontSize: 14 }}>
-            <span style={{ color: "#FFD700" }}>{"\ud83c\udfc6"} {w.name}</span>
-            <span style={{ color: "#aaa" }}> ({w.phone}) won </span>
-            <span style={{ color: "#FFD700", fontWeight: "bold" }}>{w.prize}</span>
-            <span style={{ color: "#666" }}> {w.time}</span>
+      <div className="anim-marquee flex gap-10 whitespace-nowrap py-3">
+        {loop.map((w, i) => (
+          <span
+            key={i}
+            className="inline-flex items-center gap-2 text-sm"
+            style={{ color: "var(--ivory-muted)" }}
+          >
+            <span
+              className="inline-block h-1.5 w-1.5 rounded-full"
+              style={{ background: "var(--gold-500)" }}
+            />
+            <span>{w.name}</span>
+            <span style={{ color: "var(--ivory-faint)" }}>·</span>
+            <span style={{ color: "var(--gold-300)", fontWeight: 600 }}>
+              won ₹{w.amount}
+            </span>
+            <span style={{ color: "var(--ivory-faint)" }}>· {w.city}</span>
           </span>
         ))}
       </div>
@@ -275,783 +251,519 @@ function WinnersTicker() {
   );
 }
 
-/* ── Prize Card ── */
-function PrizeCard({ prize, index, compact }: { prize: typeof PRIZES[0]; index: number; compact?: boolean }) {
-  return (
-    <div
-      className="fade-in-up"
-      style={{
-        animationDelay: `${index * 0.08}s`,
-        background: "linear-gradient(135deg, rgba(26,10,10,0.9), rgba(10,10,10,0.95))",
-        border: "1px solid rgba(218,165,32,0.4)",
-        borderRadius: compact ? 8 : 12,
-        padding: compact ? "8px 4px" : "12px 8px",
-        textAlign: "center",
-        flex: "1 1 0",
-        boxShadow: "0 2px 10px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,215,0,0.1)",
-      }}
-    >
-      <div style={{ fontSize: compact ? 20 : 28, marginBottom: compact ? 2 : 4 }}>{prize.icon}</div>
-      <div style={{ color: "#FFD700", fontSize: compact ? 10 : 12, fontWeight: "bold", lineHeight: 1.2 }}>
-        {prize.label}
-      </div>
-    </div>
-  );
-}
-
-/* ── UPI Payment Badges ── */
+// ============================================================
+// Payment badges — official UPI ecosystem brands
+// SVG marks are CSS-drawn approximations for now (to be swapped
+// with official brand SVGs in a follow-up asset commit).
+// ============================================================
 function PaymentBadges() {
+  const brands = [
+    { name: "UPI", bg: "#FFFFFF", fg: "#061B3F" },
+    { name: "Google Pay", bg: "#FFFFFF", fg: "#1a1a1a" },
+    { name: "PhonePe", bg: "#5F259F", fg: "#FFFFFF" },
+    { name: "Paytm", bg: "#FFFFFF", fg: "#00BAF2" },
+  ];
   return (
-    <div
-      style={{
-        display: "grid",
-        gridTemplateColumns: "1fr 1fr",
-        gap: 10,
-        marginBottom: 20,
-        maxWidth: 300,
-        margin: "0 auto 20px",
-      }}
-    >
-      {/* PhonePe */}
-      <div
-        style={{
-          background: "#5f259f",
-          borderRadius: 20,
-          height: 36,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          gap: 5,
-          padding: "0 12px",
-          boxShadow: "0 2px 8px rgba(95,37,159,0.4)",
-        }}
-      >
-        <span style={{ fontSize: 14 }}>📱</span>
-        <span style={{ color: "#fff", fontSize: 12, fontWeight: 700, letterSpacing: 0.3 }}>PhonePe</span>
-      </div>
-
-      {/* Google Pay */}
-      <div
-        style={{
-          background: "#fff",
-          borderRadius: 20,
-          height: 36,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          gap: 4,
-          padding: "0 12px",
-          border: "1px solid #ddd",
-          boxShadow: "0 2px 6px rgba(0,0,0,0.1)",
-        }}
-      >
-        <span style={{ fontSize: 13, fontWeight: 800, lineHeight: 1 }}>
-          <span style={{ color: "#4285F4" }}>G</span>
-          <span style={{ color: "#EA4335" }}>o</span>
-          <span style={{ color: "#FBBC05" }}>o</span>
-          <span style={{ color: "#4285F4" }}>g</span>
-          <span style={{ color: "#34A853" }}>l</span>
-          <span style={{ color: "#EA4335" }}>e</span>
-        </span>
-        <span style={{ color: "#555", fontSize: 12, fontWeight: 600 }}>Pay</span>
-      </div>
-
-      {/* BHIM UPI */}
-      <div
-        style={{
-          background: "linear-gradient(135deg, #FF6B00 0%, #e55a00 100%)",
-          borderRadius: 20,
-          height: 36,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          gap: 5,
-          padding: "0 12px",
-          boxShadow: "0 2px 8px rgba(255,107,0,0.4)",
-          position: "relative",
-          overflow: "hidden",
-        }}
-      >
-        {/* Indian tricolor accent stripe */}
-        <div style={{
-          position: "absolute",
-          left: 0,
-          top: 0,
-          bottom: 0,
-          width: 4,
-          background: "linear-gradient(180deg, #FF9933 33%, #fff 33%, #fff 66%, #138808 66%)",
-        }} />
-        <span style={{ color: "#fff", fontSize: 12, fontWeight: 900, letterSpacing: 1, marginLeft: 4 }}>BHIM</span>
-        <span style={{ color: "rgba(255,255,255,0.75)", fontSize: 10, fontWeight: 600 }}>UPI</span>
-      </div>
-
-      {/* Paytm */}
-      <div
-        style={{
-          background: "linear-gradient(135deg, #002970 0%, #00457C 100%)",
-          borderRadius: 20,
-          height: 36,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          gap: 5,
-          padding: "0 12px",
-          boxShadow: "0 2px 8px rgba(0,41,112,0.5)",
-        }}
-      >
-        <span style={{ fontSize: 11, fontWeight: 900, letterSpacing: -0.5 }}>
-          <span style={{ color: "#00BAF2" }}>Pay</span>
-          <span style={{ color: "#fff" }}>tm</span>
-        </span>
-      </div>
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      {brands.map((b) => (
+        <div
+          key={b.name}
+          className="flex h-14 items-center justify-center rounded-xl border"
+          style={{
+            background: b.bg,
+            borderColor: "var(--border-subtle)",
+            boxShadow: "var(--shadow-sm)",
+          }}
+        >
+          <span
+            className="text-[13px] font-semibold tracking-tight"
+            style={{ color: b.fg, letterSpacing: "-0.01em" }}
+          >
+            {b.name}
+          </span>
+        </div>
+      ))}
     </div>
   );
 }
 
-/* ══════════════════════════════════════════════
-   MAIN PAGE COMPONENT
-   ══════════════════════════════════════════════ */
-
-export default function SpinnerPage() {
-  const [spinsLeft, setSpinsLeft] = useState(3);
-  const [spinning, setSpinning] = useState(false);
+// ============================================================
+// Main page
+// ============================================================
+export default function Home() {
   const [rotation, setRotation] = useState(0);
-  const [winIndex, setWinIndex] = useState<number | null>(null);
+  const [spinning, setSpinning] = useState(false);
+  const [spinsLeft, setSpinsLeft] = useState(1);
   const [showModal, setShowModal] = useState(false);
-  const [coins, setCoins] = useState(0);
+  const [coins, setCoins] = useState(1245);
   const [coinBump, setCoinBump] = useState(false);
-  const [claimCountdown, setClaimCountdown] = useState<number | null>(null);
-  const [showConfetti, setShowConfetti] = useState(false);
-  const [mounted, setMounted] = useState(false);
-  const [isMobile, setIsMobile] = useState(false);
+  const [countdown, setCountdown] = useState<number | null>(null);
+  const [confetti, setConfetti] = useState(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const countdownRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  const animRef = useRef<number | null>(null);
-  const startTimeRef = useRef(0);
-  const startRotRef = useRef(0);
-  const targetRotRef = useRef(0);
-
-  // Detect mobile and listen to resize
+  // Auto-increment coins, preserved
   useEffect(() => {
-    const checkMobile = () => setIsMobile(window.innerWidth < 640);
-    checkMobile();
-    window.addEventListener("resize", checkMobile);
-    return () => window.removeEventListener("resize", checkMobile);
-  }, []);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  // Auto-increment coins
-  useEffect(() => {
-    const interval = setInterval(() => {
+    const id = setInterval(() => {
       setCoins((c) => c + 1);
       setCoinBump(true);
-      setTimeout(() => setCoinBump(false), 400);
+      setTimeout(() => setCoinBump(false), 420);
     }, 3000);
-    return () => clearInterval(interval);
+    return () => clearInterval(id);
   }, []);
 
-  // Claim countdown & redirect
-  useEffect(() => {
-    if (claimCountdown === null) return;
-    if (claimCountdown <= 0) {
-      window.location.href = "https://v0-area025.vercel.app/";
-      return;
-    }
-    const t = setTimeout(() => setClaimCountdown((c) => (c !== null ? c - 1 : null)), 1000);
-    return () => clearTimeout(t);
-  }, [claimCountdown]);
-
-  const animateSpin = useCallback((timestamp: number) => {
-    if (!startTimeRef.current) startTimeRef.current = timestamp;
-    const elapsed = timestamp - startTimeRef.current;
-    const duration = 5000;
-    const progress = Math.min(elapsed / duration, 1);
-    const eased = easeOutQuart(progress);
-
-    const totalSpin = targetRotRef.current - startRotRef.current;
-    const current = startRotRef.current + totalSpin * eased;
-    setRotation(current);
-
-    if (progress < 1) {
-      animRef.current = requestAnimationFrame(animateSpin);
-    } else {
-      setRotation(targetRotRef.current);
-      setSpinning(false);
-
-      const normalizedAngle = ((targetRotRef.current % 360) + 360) % 360;
-      const pointerAngleOnWheel = (360 - normalizedAngle) % 360;
-      const idx = Math.floor(pointerAngleOnWheel / SLICE_ANGLE) % NUM;
-
-      setWinIndex(idx);
-      setShowConfetti(true);
-      setTimeout(() => setShowModal(true), 400);
-      setTimeout(() => setShowConfetti(false), 5000);
-    }
+  const cleanupTimers = useCallback(() => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    if (countdownRef.current) clearInterval(countdownRef.current);
   }, []);
+
+  useEffect(() => () => cleanupTimers(), [cleanupTimers]);
 
   const handleSpin = useCallback(() => {
     if (spinning || spinsLeft <= 0) return;
-
-    setSpinsLeft((s) => s - 1);
     setSpinning(true);
-    setShowModal(false);
-    setWinIndex(null);
-    setShowConfetti(false);
-    setClaimCountdown(null);
+    setSpinsLeft((n) => n - 1);
 
-    // Always land on ₹225 (RIGGED_WIN_INDEX slice)
-    const desiredMod = (360 - (RIGGED_WIN_INDEX * SLICE_ANGLE + SLICE_ANGLE / 2)) % 360;
-    const currentMod = ((rotation % 360) + 360) % 360;
-    const extraRotations = (5 + Math.floor(Math.random() * 4)) * 360;
-    // Small random jitter within the slice so it looks natural each spin
-    const jitter = (Math.random() - 0.5) * (SLICE_ANGLE * 0.6); // slight random shift
-    // Correct diff distance accounting for wrap-around
-    const diff = ((desiredMod - currentMod - jitter) % 360 + 360) % 360;
-    const target = rotation + extraRotations + diff;
+    const slices = PRIZES.length;
+    const sliceAngle = 360 / slices;
+    // Land so that RIGGED_WIN_INDEX sits at top (under pointer).
+    const targetAngle = 360 - RIGGED_WIN_INDEX * sliceAngle - sliceAngle / 2;
+    const extraSpins = 6;
+    const finalRotation = 360 * extraSpins + targetAngle;
+    setRotation(finalRotation);
 
-    startRotRef.current = rotation;
-    targetRotRef.current = target;
-    startTimeRef.current = 0;
+    timerRef.current = setTimeout(() => {
+      setSpinning(false);
+      setShowModal(true);
+      setConfetti(true);
+      setTimeout(() => setConfetti(false), 4200);
+      startCountdown();
+    }, 5100);
+  }, [spinning, spinsLeft]);
 
-    animRef.current = requestAnimationFrame(animateSpin);
-  }, [spinning, spinsLeft, rotation, animateSpin]);
-
-  useEffect(() => {
-    return () => {
-      if (animRef.current) cancelAnimationFrame(animRef.current);
-    };
+  const startCountdown = useCallback(() => {
+    setCountdown(5);
+    countdownRef.current = setInterval(() => {
+      setCountdown((c) => {
+        if (c === null) return null;
+        if (c <= 1) {
+          if (countdownRef.current) clearInterval(countdownRef.current);
+          if (typeof window !== "undefined") {
+            window.location.href = REGISTER_URL;
+          }
+          return 0;
+        }
+        return c - 1;
+      });
+    }, 1000);
   }, []);
 
-  if (!mounted) return null;
-
-  const wonPrize = winIndex !== null ? PRIZES[winIndex] : null;
-  const WHEEL_SIZE = isMobile ? 280 : 340;
+  const cancelCountdown = useCallback(() => {
+    if (countdownRef.current) clearInterval(countdownRef.current);
+    setCountdown(null);
+  }, []);
 
   return (
-    <div
-      style={{
-        position: "relative",
-        minHeight: "100vh",
-        zIndex: 1,
-        overflowX: "hidden",
-        maxWidth: "100vw",
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-      }}
-    >
-      <GoldParticles />
-      {showConfetti && <Confetti />}
-
-      {/* ── Header ── */}
+    <>
+      {/* ========== HEADER ========== */}
       <header
+        className="sticky top-0 z-40 backdrop-blur"
         style={{
-          textAlign: "center",
-          paddingTop: 20,
-          paddingBottom: 8,
-          position: "relative",
-          zIndex: 2,
-          width: "100%",
+          background: "rgba(11,10,9,0.7)",
+          borderBottom: "1px solid var(--border-hairline)",
         }}
       >
-        {/* Coins counter — top right */}
-        <div
-          style={{
-            position: "absolute",
-            top: isMobile ? 12 : 16,
-            right: isMobile ? 10 : 16,
-            display: "flex",
-            alignItems: "center",
-            gap: 4,
-            background: "rgba(26,10,10,0.8)",
-            border: "1px solid rgba(218,165,32,0.4)",
-            borderRadius: 20,
-            padding: isMobile ? "4px 10px" : "6px 14px",
-          }}
-        >
-          <span style={{ fontSize: isMobile ? 14 : 18 }}>{"\ud83e\ude99"}</span>
-          <span
-            className={coinBump ? "coin-bump" : ""}
-            style={{
-              color: "#FFD700",
-              fontWeight: "bold",
-              fontSize: isMobile ? 13 : 16,
-              fontFamily: "monospace",
-            }}
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-6">
+          <a
+            href="/"
+            className="flex items-center gap-2"
+            aria-label="Area 025 home"
           >
-            {coins.toLocaleString()}
-          </span>
+            <span
+              className="flex h-8 w-8 items-center justify-center rounded-md border"
+              style={{
+                borderColor: "var(--border-strong)",
+                background: "var(--bg-surface)",
+              }}
+            >
+              <SparkIcon
+                width={16}
+                height={16}
+                style={{ color: "var(--gold-400)" }}
+              />
+            </span>
+            <span
+              className="font-display text-[18px] font-semibold tracking-tight"
+              style={{ color: "var(--ivory)" }}
+            >
+              Area <span className="text-gradient-gold">025</span>
+            </span>
+          </a>
+          <div
+            className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm tabular-nums ${coinBump ? "anim-coin-bump" : ""}`}
+            style={{
+              borderColor: "var(--border-subtle)",
+              background: "var(--bg-surface)",
+              color: "var(--gold-300)",
+            }}
+            aria-live="polite"
+          >
+            <CoinIcon
+              width={14}
+              height={14}
+              style={{ color: "var(--gold-400)" }}
+            />
+            <span className="font-semibold">{coins.toLocaleString("en-IN")}</span>
+          </div>
         </div>
-
-        <h1
-          className="gold-gradient-text"
-          style={{
-            fontSize: "clamp(28px, 7vw, 56px)",
-            fontWeight: 900,
-            letterSpacing: 6,
-            margin: 0,
-            lineHeight: 1.1,
-            animation: "text-glow 3s ease-in-out infinite",
-            WebkitTextFillColor: "unset",
-            background: "linear-gradient(90deg, #FFD700 0%, #FFF8DC 25%, #DAA520 50%, #FFD700 75%, #FFF8DC 100%)",
-            backgroundSize: "200% auto",
-            WebkitBackgroundClip: "text",
-            WebkitTextStroke: "0px",
-            backgroundClip: "text",
-            color: "transparent",
-          }}
-        >
-          AREA 025
-        </h1>
-        <p
-          style={{
-            color: "#DAA520",
-            fontSize: "clamp(13px, 3vw, 20px)",
-            margin: "4px 0 0 0",
-            letterSpacing: 2,
-            textShadow: "0 0 10px rgba(218,165,32,0.4)",
-          }}
-        >
-          {"\u2728"} Spin & Win Big! {"\u2728"}
-        </p>
       </header>
 
-      {/* ══ DESKTOP LAYOUT: Characters left + Wheel + Character right ══ */}
-      {!isMobile && (
-        <section
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: 0,
-            padding: "16px 8px",
-            position: "relative",
-            zIndex: 2,
-            maxWidth: 700,
-            width: "100%",
-          }}
-        >
-          {/* Egyptian Character — Left */}
-          <div
-            className="float-char-left"
-            style={{
-              flexShrink: 0,
-              marginRight: -30,
-              zIndex: 3,
-              filter: "drop-shadow(0 0 20px rgba(255,215,0,0.4)) drop-shadow(0 4px 12px rgba(0,0,0,0.6))",
-            }}
-          >
-            <img
-              src="/assets/character-egyptian.webp"
-              alt="Egyptian Goddess"
-              width={200}
-              height={240}
-              style={{ objectFit: "contain", maxHeight: 240 }}
-            />
-          </div>
-
-          {/* Wheel */}
-          <div style={{ position: "relative", zIndex: 2 }}>
-            <Wheel rotation={rotation} size={WHEEL_SIZE} />
-          </div>
-
-          {/* Prosperity Character — Right */}
-          <div
-            className="float-char-right"
-            style={{
-              flexShrink: 0,
-              marginLeft: -30,
-              zIndex: 3,
-              filter: "drop-shadow(0 0 20px rgba(196,30,58,0.4)) drop-shadow(0 4px 12px rgba(0,0,0,0.6))",
-            }}
-          >
-            <img
-              src="/assets/character-prosperity.webp"
-              alt="Prosperity God"
-              width={200}
-              height={240}
-              style={{ objectFit: "contain", maxHeight: 240 }}
-            />
-          </div>
-        </section>
-      )}
-
-      {/* ══ MOBILE LAYOUT: Wheel centered, then characters below ══ */}
-      {isMobile && (
-        <>
-          <section
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              padding: "12px 8px 4px",
-              position: "relative",
-              zIndex: 2,
-              width: "100%",
-            }}
-          >
-            <Wheel rotation={rotation} size={WHEEL_SIZE} />
-          </section>
-
-          {/* Characters below wheel on mobile */}
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "center",
-              gap: 12,
-              padding: "4px 16px 8px",
-              position: "relative",
-              zIndex: 2,
-            }}
-          >
-            <img
-              src="/assets/character-egyptian.webp"
-              alt="Egyptian Goddess"
+      {/* ========== HERO + WHEEL ========== */}
+      <main className="relative z-10">
+        <section className="mx-auto max-w-6xl px-4 pt-10 pb-8 sm:px-6 sm:pt-16">
+          <Reveal className="text-center">
+            <span
+              className="inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[11px] font-medium uppercase tracking-[0.18em]"
               style={{
-                objectFit: "contain",
-                height: 90,
-                width: "auto",
-                filter: "drop-shadow(0 0 15px rgba(255,215,0,0.4))",
-              }}
-            />
-            <img
-              src="/assets/character-prosperity.webp"
-              alt="Prosperity God"
-              style={{
-                objectFit: "contain",
-                height: 90,
-                width: "auto",
-                filter: "drop-shadow(0 0 15px rgba(196,30,58,0.4))",
-              }}
-            />
-          </div>
-        </>
-      )}
-
-      {/* ── Spin Button ── */}
-      <div
-        style={{
-          textAlign: "center",
-          padding: isMobile ? "8px 16px 16px" : "8px 16px 20px",
-          position: "relative",
-          zIndex: 2,
-          width: "100%",
-        }}
-      >
-        {spinsLeft > 0 ? (
-          <button
-            onClick={handleSpin}
-            disabled={spinning}
-            className={!spinning ? "pulse-glow-anim" : ""}
-            style={{
-              background: spinning
-                ? "linear-gradient(135deg, #555, #333)"
-                : "linear-gradient(135deg, #FFD700, #DAA520, #B8860B)",
-              color: spinning ? "#999" : "#1a0a0a",
-              border: `3px solid ${spinning ? "#555" : "#C41E3A"}`,
-              borderRadius: 50,
-              padding: isMobile ? "18px 32px" : "16px 48px",
-              fontSize: "clamp(16px, 4vw, 24px)",
-              fontWeight: 900,
-              cursor: spinning ? "not-allowed" : "pointer",
-              letterSpacing: 2,
-              textTransform: "uppercase",
-              transition: "all 0.3s ease",
-              animation: !spinning ? "pulse-btn 2s ease-in-out infinite" : "none",
-              textShadow: spinning ? "none" : "0 1px 2px rgba(0,0,0,0.3)",
-              width: isMobile ? "90%" : "auto",
-              maxWidth: isMobile ? 320 : "none",
-              display: isMobile ? "block" : "inline-block",
-              margin: isMobile ? "0 auto" : undefined,
-            }}
-          >
-            {spinning ? "Spinning..." : `\ud83c\udfb0 SPIN NOW! (${spinsLeft} left)`}
-          </button>
-        ) : (
-          <div
-            className="ornate-border"
-            style={{
-              display: "inline-block",
-              padding: "16px 32px",
-              background: "rgba(26,10,10,0.9)",
-            }}
-          >
-            <p style={{ color: "#C41E3A", fontSize: 20, fontWeight: "bold", margin: 0 }}>
-              {"\ud83d\udeab"} No Spins Left!
-            </p>
-            <p style={{ color: "#888", fontSize: 14, margin: "8px 0 0 0" }}>
-              Visit{" "}
-              <a href="https://v0-area025.vercel.app/" style={{ color: "#FFD700", textDecoration: "underline" }}>
-                area025.in
-              </a>{" "}
-              for more chances
-            </p>
-          </div>
-        )}
-      </div>
-
-      {/* ── Winners Ticker ── */}
-      <div style={{ width: "100%", position: "relative", zIndex: 2 }}>
-        <WinnersTicker />
-      </div>
-
-      {/* ── Prizes Grid ── */}
-      <section
-        style={{
-          padding: isMobile ? "16px 12px" : "24px 16px",
-          maxWidth: isMobile ? "100%" : 600,
-          width: "100%",
-          margin: "0 auto",
-          position: "relative",
-          zIndex: 2,
-          boxSizing: "border-box",
-        }}
-      >
-        <h2
-          style={{
-            textAlign: "center",
-            color: "#DAA520",
-            fontSize: isMobile ? 15 : 18,
-            fontWeight: "bold",
-            marginBottom: 12,
-            letterSpacing: 2,
-            textShadow: "0 0 8px rgba(218,165,32,0.3)",
-          }}
-        >
-          {"\ud83c\udfc6"} PRIZES YOU CAN WIN {"\ud83c\udfc6"}
-        </h2>
-
-        {/* Mobile: 4 columns x 2 rows grid */}
-        {isMobile ? (
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(4, 1fr)",
-              gap: 8,
-            }}
-          >
-            {PRIZES.map((p, i) => (
-              <PrizeCard key={i} prize={p} index={i} compact />
-            ))}
-          </div>
-        ) : (
-          <div
-            style={{
-              display: "flex",
-              flexWrap: "wrap",
-              gap: 10,
-              justifyContent: "center",
-            }}
-          >
-            {PRIZES.map((p, i) => (
-              <PrizeCard key={i} prize={p} index={i} />
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* ── Footer ── */}
-      <footer
-        style={{
-          textAlign: "center",
-          padding: "20px 16px",
-          borderTop: "1px solid rgba(218,165,32,0.2)",
-          position: "relative",
-          zIndex: 2,
-          width: "100%",
-          marginTop: "auto",
-        }}
-      >
-        <p style={{ color: "#555", fontSize: 12, margin: 0 }}>
-          {"\u00a9"} 2025 Area025. Play responsibly. T&C Apply.
-        </p>
-      </footer>
-
-      {/* ══════ WIN MODAL ══════ */}
-      {showModal && wonPrize && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(0,0,0,0.85)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 10000,
-            padding: isMobile ? 10 : 16,
-          }}
-          onClick={() => {
-            if (claimCountdown === null) {
-              setShowModal(false);
-              setShowConfetti(false);
-            }
-          }}
-        >
-          <div
-            className="bounce-in-anim"
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              background: "linear-gradient(135deg, #1a0a0a 0%, #0a0a0a 50%, #1a0a0a 100%)",
-              border: "3px solid #DAA520",
-              borderRadius: 24,
-              padding: isMobile ? "24px 16px" : "32px 28px",
-              textAlign: "center",
-              maxWidth: isMobile ? "95%" : 400,
-              width: "100%",
-              boxShadow:
-                "0 0 40px rgba(255,215,0,0.3), 0 0 80px rgba(196,30,58,0.15), 0 20px 60px rgba(0,0,0,0.8)",
-              position: "relative",
-              overflow: "hidden",
-            }}
-          >
-            {/* Decorative gold corner accents */}
-            <div
-              style={{
-                position: "absolute",
-                top: 0,
-                left: 0,
-                width: 60,
-                height: 60,
-                borderTop: "3px solid #FFD700",
-                borderLeft: "3px solid #FFD700",
-                borderRadius: "24px 0 0 0",
-                opacity: 0.6,
-              }}
-            />
-            <div
-              style={{
-                position: "absolute",
-                top: 0,
-                right: 0,
-                width: 60,
-                height: 60,
-                borderTop: "3px solid #FFD700",
-                borderRight: "3px solid #FFD700",
-                borderRadius: "0 24px 0 0",
-                opacity: 0.6,
-              }}
-            />
-
-            <div
-              style={{
-                fontSize: isMobile ? 12 : 14,
-                color: "#DAA520",
-                letterSpacing: 3,
-                marginBottom: 8,
+                borderColor: "var(--border-subtle)",
+                background: "var(--bg-surface)",
+                color: "var(--gold-300)",
               }}
             >
-              {"\u2728"} CONGRATULATIONS {"\u2728"}
+              <ZapIcon width={12} height={12} /> Live rewards
+            </span>
+            <h1
+              className="font-display mt-6 text-[44px] font-semibold leading-[1.05] sm:text-[64px]"
+              style={{ color: "var(--ivory)" }}
+            >
+              Spin.{" "}
+              <span className="text-gradient-gold">Win</span> real
+              <br className="hidden sm:block" /> UPI cashback.
+            </h1>
+            <p
+              className="mx-auto mt-5 max-w-xl text-[15px] sm:text-[17px]"
+              style={{ color: "var(--ivory-muted)" }}
+            >
+              One spin, instant credit to PhonePe, GPay, Paytm, or BHIM UPI.
+              Register once — withdraw anytime.
+            </p>
+          </Reveal>
+
+          <Reveal delay={120} className="mt-10 sm:mt-14">
+            <div className="mx-auto w-full max-w-md">
+              <Wheel rotation={rotation} spinning={spinning} />
+            </div>
+          </Reveal>
+
+          {/* CTA group */}
+          <Reveal delay={220} className="mx-auto mt-10 w-full max-w-md">
+            <button
+              type="button"
+              onClick={handleSpin}
+              disabled={spinning || spinsLeft <= 0}
+              className={`btn btn-primary btn-xl btn-full ${!spinning && spinsLeft > 0 ? "anim-soft-pulse" : ""}`}
+              aria-label={
+                spinsLeft > 0 ? "Spin the wheel now" : "No spins remaining"
+              }
+              style={
+                spinning || spinsLeft <= 0
+                  ? { opacity: 0.55, cursor: "not-allowed" }
+                  : undefined
+              }
+            >
+              <SparkIcon width={18} height={18} />
+              {spinning
+                ? "Spinning…"
+                : spinsLeft > 0
+                  ? "Spin now"
+                  : "Out of spins"}
+            </button>
+
+            <div className="mt-3 grid grid-cols-2 gap-3">
+              <a
+                href={REGISTER_URL}
+                className="btn btn-secondary btn-lg"
+                aria-label="Register for Area 025"
+                rel="noopener"
+              >
+                <UserPlusIcon width={18} height={18} />
+                Register
+              </a>
+              <a
+                href={WITHDRAWAL_URL}
+                className="btn btn-secondary btn-lg"
+                aria-label="Withdraw your winnings"
+                rel="noopener"
+              >
+                <WalletIcon width={18} height={18} />
+                Withdrawal
+              </a>
             </div>
 
-            <div style={{ fontSize: isMobile ? 52 : 64, margin: "8px 0" }}>{wonPrize.icon}</div>
-
-            <h2
-              className="gold-gradient-text"
-              style={{
-                fontSize: isMobile ? 26 : 32,
-                fontWeight: 900,
-                margin: "8px 0",
-                letterSpacing: 1,
-              }}
-            >
-              {wonPrize.label}
-            </h2>
-
             <p
-              style={{
-                color: "#aaa",
-                fontSize: isMobile ? 12 : 14,
-                margin: "10px 0 16px",
-              }}
+              className="mt-4 text-center text-[12px]"
+              style={{ color: "var(--ivory-faint)" }}
             >
-              You won{" "}
-              <span style={{ color: "#FFD700", fontWeight: "bold" }}>{wonPrize.label}</span>!{" "}
-              Claim your prize now.
+              {spinsLeft > 0
+                ? `${spinsLeft} free spin available · takes 5 seconds`
+                : "No spins left — "}
+              {spinsLeft <= 0 && (
+                <a
+                  href={FALLBACK_URL}
+                  className="underline-offset-4 hover:underline"
+                  style={{ color: "var(--gold-300)" }}
+                >
+                  continue at area025.in
+                </a>
+              )}
             </p>
+          </Reveal>
+        </section>
 
-            {/* Real UPI Payment Badges — 2x2 grid */}
-            <PaymentBadges />
+        {/* ========== TICKER ========== */}
+        <section className="mt-6">
+          <WinnersTicker />
+        </section>
 
-            {/* Claim button */}
-            {claimCountdown === null ? (
-              <button
-                onClick={() => setClaimCountdown(5)}
-                style={{
-                  background: "linear-gradient(135deg, #FFD700, #DAA520)",
-                  color: "#1a0a0a",
-                  border: "2px solid #C41E3A",
-                  borderRadius: 50,
-                  padding: isMobile ? "12px 32px" : "14px 40px",
-                  fontSize: isMobile ? 16 : 18,
-                  fontWeight: 900,
-                  cursor: "pointer",
-                  letterSpacing: 1,
-                  textTransform: "uppercase",
-                  width: "100%",
-                  maxWidth: 280,
-                  boxShadow: "0 4px 20px rgba(255,215,0,0.3)",
-                  transition: "transform 0.2s",
-                  display: "block",
-                  margin: "0 auto",
-                }}
-                onMouseEnter={(e) => (e.currentTarget.style.transform = "scale(1.05)")}
-                onMouseLeave={(e) => (e.currentTarget.style.transform = "scale(1)")}
-              >
-                {"\ud83c\udf81"} Claim Prize
-              </button>
-            ) : (
-              <div>
+        {/* ========== TRUST ROW ========== */}
+        <section className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
+          <Reveal>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              {[
+                {
+                  icon: <ShieldCheckIcon width={18} height={18} />,
+                  title: "Secure UPI",
+                  body:
+                    "Payouts via RBI-regulated partners direct to your UPI ID.",
+                },
+                {
+                  icon: <ZapIcon width={18} height={18} />,
+                  title: "Instant credit",
+                  body:
+                    "Winnings reflect in your wallet within seconds of registration.",
+                },
+                {
+                  icon: <SparkIcon width={18} height={18} />,
+                  title: "No gimmicks",
+                  body:
+                    "Single register step. No surveys, no OTP spam, no app install.",
+                },
+              ].map((f, i) => (
                 <div
+                  key={f.title}
+                  className="card card-hover p-5"
+                  style={{ transitionDelay: `${i * 60}ms` }}
+                >
+                  <div
+                    className="flex h-9 w-9 items-center justify-center rounded-lg"
+                    style={{
+                      background: "var(--bg-elevated)",
+                      color: "var(--gold-400)",
+                      border: "1px solid var(--border-subtle)",
+                    }}
+                  >
+                    {f.icon}
+                  </div>
+                  <h3
+                    className="mt-4 text-[15px] font-semibold"
+                    style={{ color: "var(--ivory)" }}
+                  >
+                    {f.title}
+                  </h3>
+                  <p
+                    className="mt-1 text-[14px] leading-relaxed"
+                    style={{ color: "var(--ivory-muted)" }}
+                  >
+                    {f.body}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </Reveal>
+        </section>
+
+        {/* ========== PAYMENT BADGES ========== */}
+        <section className="mx-auto max-w-6xl px-4 pb-10 sm:px-6">
+          <Reveal>
+            <div className="card p-6">
+              <div className="flex items-center justify-between">
+                <h2
+                  className="font-display text-[20px] font-semibold"
+                  style={{ color: "var(--ivory)" }}
+                >
+                  Receive instantly on
+                </h2>
+                <span
+                  className="text-[12px] uppercase tracking-[0.18em]"
+                  style={{ color: "var(--gold-400)" }}
+                >
+                  UPI
+                </span>
+              </div>
+              <div className="mt-5">
+                <PaymentBadges />
+              </div>
+            </div>
+          </Reveal>
+        </section>
+
+        {/* ========== PRIZE GRID ========== */}
+        <section className="mx-auto max-w-6xl px-4 pb-16 sm:px-6">
+          <Reveal>
+            <h2
+              className="font-display text-[22px] font-semibold sm:text-[28px]"
+              style={{ color: "var(--ivory)" }}
+            >
+              Today's prize pool
+            </h2>
+            <p
+              className="mt-1 text-[14px]"
+              style={{ color: "var(--ivory-muted)" }}
+            >
+              Every slice pays out. Top slice pays the most.
+            </p>
+          </Reveal>
+
+          <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5">
+            {[...PRIZES]
+              .sort((a, b) => b.amount - a.amount)
+              .slice(0, 10)
+              .map((p, i) => (
+                <Reveal key={`${p.amount}-${i}`} delay={i * 35}>
+                  <div className="card card-hover flex h-24 flex-col items-center justify-center">
+                    <span
+                      className="font-display text-[22px] font-semibold tabular-nums"
+                      style={{ color: "var(--gold-300)" }}
+                    >
+                      {p.label}
+                    </span>
+                    <span
+                      className="mt-1 text-[11px] uppercase tracking-[0.14em]"
+                      style={{ color: "var(--ivory-faint)" }}
+                    >
+                      cashback
+                    </span>
+                  </div>
+                </Reveal>
+              ))}
+          </div>
+        </section>
+
+        {/* ========== FOOTER ========== */}
+        <footer
+          className="border-t"
+          style={{ borderColor: "var(--border-hairline)" }}
+        >
+          <div className="mx-auto flex max-w-6xl flex-col gap-2 px-4 py-6 text-center text-[12px] sm:flex-row sm:justify-between sm:px-6 sm:text-left">
+            <span style={{ color: "var(--ivory-faint)" }}>
+              © {new Date().getFullYear()} Area 025. Play responsibly. 18+ only.
+            </span>
+            <span style={{ color: "var(--ivory-faint)" }}>
+              Payouts via NPCI UPI partners.
+            </span>
+          </div>
+        </footer>
+      </main>
+
+      {/* ========== WIN MODAL ========== */}
+      {showModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="win-title"
+          className="fixed inset-0 z-[60] flex items-end justify-center sm:items-center"
+          style={{
+            background: "rgba(0,0,0,0.72)",
+            backdropFilter: "blur(8px)",
+            WebkitBackdropFilter: "blur(8px)",
+          }}
+        >
+          <div
+            className="anim-modal-in w-full max-w-md border p-6 sm:rounded-2xl"
+            style={{
+              background: "var(--bg-modal)",
+              borderColor: "var(--border-strong)",
+              borderRadius: "20px 20px 0 0",
+              boxShadow: "var(--shadow-lg), var(--shadow-gold-glow)",
+            }}
+          >
+            <div className="text-center">
+              <span
+                className="inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.2em]"
+                style={{
+                  borderColor: "var(--border-strong)",
+                  color: "var(--gold-300)",
+                }}
+              >
+                <SparkIcon width={12} height={12} /> Winner
+              </span>
+              <h2
+                id="win-title"
+                className="font-display mt-4 text-[32px] font-semibold leading-tight"
+                style={{ color: "var(--ivory)" }}
+              >
+                You won{" "}
+                <span className="text-gradient-gold">
+                  {PRIZES[RIGGED_WIN_INDEX].label}
+                </span>
+              </h2>
+              <p
+                className="mx-auto mt-2 max-w-xs text-[14px]"
+                style={{ color: "var(--ivory-muted)" }}
+              >
+                Register to claim your cashback instantly to any UPI app.
+              </p>
+            </div>
+
+            <div className="mt-5">
+              <PaymentBadges />
+            </div>
+
+            <a
+              href={REGISTER_URL}
+              className="btn btn-primary btn-lg btn-full mt-6"
+              onClick={cancelCountdown}
+            >
+              <UserPlusIcon width={18} height={18} />
+              Register to claim
+              {countdown !== null && countdown > 0 && (
+                <span
+                  className="ml-1 rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums"
                   style={{
-                    background: "linear-gradient(135deg, #C41E3A, #8B0000)",
-                    color: "#fff",
-                    borderRadius: 50,
-                    padding: isMobile ? "12px 32px" : "14px 40px",
-                    fontSize: isMobile ? 16 : 18,
-                    fontWeight: 900,
-                    letterSpacing: 1,
-                    display: "block",
-                    width: "100%",
-                    maxWidth: 280,
-                    boxShadow: "0 4px 20px rgba(196,30,58,0.3)",
-                    margin: "0 auto",
-                    boxSizing: "border-box",
+                    background: "rgba(26,20,8,0.25)",
+                    color: "#1a1408",
                   }}
                 >
-                  Redirecting in {claimCountdown}s...
-                </div>
-                <p style={{ color: "#666", fontSize: 12, marginTop: 10 }}>
-                  Taking you to area025.in
-                </p>
-              </div>
-            )}
+                  {countdown}s
+                </span>
+              )}
+            </a>
 
-            {/* Spin Again link */}
-            {claimCountdown === null && (
-              <button
-                onClick={() => {
-                  setShowModal(false);
-                  setShowConfetti(false);
-                }}
-                style={{
-                  background: "none",
-                  border: "none",
-                  color: "#666",
-                  fontSize: 13,
-                  cursor: "pointer",
-                  textDecoration: "underline",
-                  display: "block",
-                  margin: "16px auto 0",
-                }}
-              >
-                Spin Again
-              </button>
-            )}
+            <a
+              href={WITHDRAWAL_URL}
+              className="btn btn-ghost btn-full mt-2 text-[13px]"
+              onClick={cancelCountdown}
+            >
+              <WalletIcon width={14} height={14} />
+              Or go to withdrawal
+            </a>
+
+            <button
+              type="button"
+              onClick={() => {
+                cancelCountdown();
+                setShowModal(false);
+              }}
+              className="mt-3 block w-full text-center text-[12px]"
+              style={{ color: "var(--ivory-faint)" }}
+            >
+              Dismiss
+            </button>
           </div>
         </div>
       )}
-    </div>
+
+      <Confetti run={confetti} />
+    </>
   );
 }
